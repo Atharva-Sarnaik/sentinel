@@ -12,6 +12,7 @@ Features:
 from __future__ import annotations
 
 from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 # ---------------------------------------------------------------------------
@@ -62,18 +63,28 @@ class ReasonerExecutionMetadata(BaseModel):
 
     provider: str = Field(default="openai", description="Reasoner provider: 'openai' or 'mock'")
     model: str = Field(default="gpt-4o-mini", description="LLM model identifier used")
-    prompt_version: str = Field(default="v1.0.0", description="Version of the prompt template applied")
+    prompt_version: str = Field(
+        default="v1.0.0", description="Version of the prompt template applied"
+    )
     response_id: str | None = Field(default=None, description="OpenAI API response / completion ID")
-    latency_ms: float = Field(default=0.0, description="End-to-end LLM inference latency in milliseconds")
+    latency_ms: float = Field(
+        default=0.0, description="End-to-end LLM inference latency in milliseconds"
+    )
     token_usage: dict[str, int] = Field(
         default_factory=lambda: {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
         description="Token consumption metrics",
     )
     is_fallback: bool = Field(default=False, description="True if fallback reasoning was invoked")
-    fallback_reason: str | None = Field(default=None, description="Diagnostic error message if fallback occurred")
+    fallback_reason: str | None = Field(
+        default=None, description="Diagnostic error message if fallback occurred"
+    )
     summary: str = Field(default="", description="Core reasoner summary")
-    supporting_evidence: list[str] = Field(default_factory=list, description="Grounding evidence points")
-    recommendations: list[str] = Field(default_factory=list, description="Operational recommendations")
+    supporting_evidence: list[str] = Field(
+        default_factory=list, description="Grounding evidence points"
+    )
+    recommendations: list[str] = Field(
+        default_factory=list, description="Operational recommendations"
+    )
 
 
 # ---------------------------------------------------------------------------

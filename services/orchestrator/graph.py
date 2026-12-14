@@ -25,7 +25,6 @@ Status:  complete — compiled LangGraph StateGraph with retry, abstention, and 
 
 from __future__ import annotations
 
-import time
 import uuid
 from typing import Any, TypedDict
 
@@ -48,7 +47,6 @@ from services.fusion.engine import fuse
 from services.observability.tracing import trace_llm_call
 from services.reasoner.reasoner import (
     DEFAULT_PROMPT_VERSION,
-    generate_explanation,
     generate_explanation_with_metadata,
 )
 from services.verifier.grounding import check_grounding
@@ -112,7 +110,8 @@ def specialists_node(state: PipelineState) -> dict[str, Any]:
             series = window.channels.get(ch, [])
             has_spike = any(abs(x) > 40.0 for x in series)
             is_ground_truth_for_sub = is_window_anom and (
-                (hasattr(window, "subsystem") and window.subsystem == sub) or _channel_subsystem(ch) == sub
+                (hasattr(window, "subsystem") and window.subsystem == sub)
+                or _channel_subsystem(ch) == sub
             )
             if has_spike or is_ground_truth_for_sub:
                 resp_channels.append(ch)
@@ -290,7 +289,9 @@ def audit_node(state: PipelineState) -> dict[str, Any]:
         else None,
         "provider": reasoner_meta.get("provider", "mock-reasoner"),
         "model": reasoner_meta.get("model", state.get("llm_model", "mock-reasoner")),
-        "prompt_version": reasoner_meta.get("prompt_version", state.get("prompt_version", "v1.0.0")),
+        "prompt_version": reasoner_meta.get(
+            "prompt_version", state.get("prompt_version", "v1.0.0")
+        ),
         "response_id": reasoner_meta.get("response_id"),
         "latency_ms": reasoner_meta.get("latency_ms", 0.0),
         "token_usage": reasoner_meta.get("token_usage", {}),

@@ -19,24 +19,20 @@ import pytest
 
 from libs.common.helpers import utc_now
 from libs.contracts import (
-    AuditEntry,
     Explanation,
     FusionDecision,
     Severity,
     SpecialistOpinion,
     Subsystem,
     TelemetryWindow,
-    VerifierResult,
     VerifierStatus,
 )
 from services.reasoner.reasoner import (
     DEFAULT_PROMPT_VERSION,
     generate_explanation,
     generate_explanation_with_metadata,
-    openai_generate_explanation,
 )
 from services.reasoner.schemas import (
-    ReasonerExecutionMetadata,
     ReasonerOutputSchema,
 )
 from services.verifier import check_grounding
@@ -97,7 +93,9 @@ def mock_openai_response():
     return mock_completion
 
 
-def test_openai_structured_output_success(sample_decision: FusionDecision, mock_openai_response: Any) -> None:
+def test_openai_structured_output_success(
+    sample_decision: FusionDecision, mock_openai_response: Any
+) -> None:
     """Verify that when OpenAI client parses valid structured output, metadata and explanation are correct."""
     with patch("services.reasoner.reasoner.OpenAI") as mock_openai_cls:
         mock_client = MagicMock()
@@ -131,7 +129,9 @@ def test_openai_structured_output_success(sample_decision: FusionDecision, mock_
         assert len(verifier_res.ungrounded_claims) == 0
 
 
-def test_openai_grounding_guardrail_clamps_extraneous_channels(sample_decision: FusionDecision) -> None:
+def test_openai_grounding_guardrail_clamps_extraneous_channels(
+    sample_decision: FusionDecision,
+) -> None:
     """Verify that ungrounded channels returned by LLM are sanitized by reasoner guardrails."""
     ungrounded_parsed = ReasonerOutputSchema(
         summary="Anomalous event observed across channels.",
@@ -169,14 +169,42 @@ def test_openai_grounding_guardrail_clamps_extraneous_channels(sample_decision: 
         assert verifier_res.status == VerifierStatus.GROUNDED
 
 
+class _FallbackAPITimeoutError(Exception):
+    def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+        super().__init__("Request timed out.")
+
+
+class _FallbackAuthenticationError(Exception):
+    def __init__(self, message: str = "Invalid API Key", **_kwargs: Any) -> None:
+        super().__init__(f"Authentication error: {message}")
+
+
+class _FallbackRateLimitError(Exception):
+    def __init__(self, message: str = "Rate limit exceeded", **_kwargs: Any) -> None:
+        super().__init__(f"Rate limit exceeded: {message}")
+
+
+def _get_openai_errors() -> tuple[type[Exception], type[Exception], type[Exception]]:
+    try:
+        import openai
+
+        return openai.APITimeoutError, openai.AuthenticationError, openai.RateLimitError
+    except ImportError:
+        return (
+            _FallbackAPITimeoutError,
+            _FallbackAuthenticationError,
+            _FallbackRateLimitError,
+        )
+
+
 def test_openai_timeout_triggers_mock_fallback(sample_decision: FusionDecision) -> None:
     """Verify that OpenAI timeout triggers graceful fallback to deterministic mock reasoner."""
-    import openai
+    timeout_err_cls, _, _ = _get_openai_errors()
 
     with patch("services.reasoner.reasoner.OpenAI") as mock_openai_cls:
         mock_client = MagicMock()
         mock_openai_cls.return_value = mock_client
-        mock_client.beta.chat.completions.parse.side_effect = openai.APITimeoutError(request=MagicMock())
+        mock_client.beta.chat.completions.parse.side_effect = timeout_err_cls(request=MagicMock())
 
         explanation, metadata = generate_explanation_with_metadata(
             decision=sample_decision,
@@ -198,12 +226,12 @@ def test_openai_timeout_triggers_mock_fallback(sample_decision: FusionDecision) 
 
 def test_openai_authentication_error_triggers_fallback(sample_decision: FusionDecision) -> None:
     """Verify that OpenAI auth error triggers graceful fallback."""
-    import openai
+    _, auth_err_cls, _ = _get_openai_errors()
 
     with patch("services.reasoner.reasoner.OpenAI") as mock_openai_cls:
         mock_client = MagicMock()
         mock_openai_cls.return_value = mock_client
-        mock_client.beta.chat.completions.parse.side_effect = openai.AuthenticationError(
+        mock_client.beta.chat.completions.parse.side_effect = auth_err_cls(
             message="Invalid API Key",
             response=MagicMock(status_code=401),
             body=None,
@@ -225,12 +253,12 @@ def test_openai_authentication_error_triggers_fallback(sample_decision: FusionDe
 
 def test_openai_rate_limit_error_triggers_fallback(sample_decision: FusionDecision) -> None:
     """Verify that OpenAI rate limit triggers graceful fallback."""
-    import openai
+    _, _, rate_err_cls = _get_openai_errors()
 
     with patch("services.reasoner.reasoner.OpenAI") as mock_openai_cls:
         mock_client = MagicMock()
         mock_openai_cls.return_value = mock_client
-        mock_client.beta.chat.completions.parse.side_effect = openai.RateLimitError(
+        mock_client.beta.chat.completions.parse.side_effect = rate_err_cls(
             message="Rate limit exceeded",
             response=MagicMock(status_code=429),
             body=None,

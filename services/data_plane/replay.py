@@ -19,11 +19,12 @@ Status:  complete — production-grade historical replay engine.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import csv
 import importlib
 import logging
 from collections import deque
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -31,7 +32,7 @@ from uuid import UUID, uuid4
 import numpy as np
 
 from libs.config.loader import load_config
-from libs.contracts import Subsystem, TelemetryWindow
+from libs.contracts import Subsystem
 from services.data_plane.adapter import load_smap_labels, stream_npy_windows
 
 logger = logging.getLogger("sentinel.replay")
@@ -248,7 +249,9 @@ class HistoricalReplayManager:
                     raise ValueError(f"Invalid array shape {arr.shape} in {npy_file}")
                 n_steps = arr.shape[0]
                 if n_steps < window_size:
-                    raise ValueError(f"Array length {n_steps} is less than window_size {window_size}")
+                    raise ValueError(
+                        f"Array length {n_steps} is less than window_size {window_size}"
+                    )
             except Exception as e:
                 raise ValueError(f"Failed to inspect telemetry file {npy_file}: {e}") from e
 
@@ -281,7 +284,9 @@ class HistoricalReplayManager:
             self.total_windows = total_calc
             self.processed_windows = 0
             self.failed_windows = 0
-            self.progress_percent = (self.start_window / total_calc) * 100.0 if total_calc > 0 else 0.0
+            self.progress_percent = (
+                (self.start_window / total_calc) * 100.0 if total_calc > 0 else 0.0
+            )
 
             self.is_anomalous = None
             self.latest_window = None
@@ -365,7 +370,9 @@ class HistoricalReplayManager:
         """Advance by exactly one window while paused or idle."""
         async with self._lock:
             if self.status not in ("paused", "idle"):
-                raise RuntimeError(f"Cannot step when replay status is '{self.status}'. Must be 'paused' or 'idle'.")
+                raise RuntimeError(
+                    f"Cannot step when replay status is '{self.status}'. Must be 'paused' or 'idle'."
+                )
 
             # Temporarily unpause for 1 iteration
             # If idle, client should call start with speed_delay_ms=0 or step mode
@@ -377,10 +384,8 @@ class HistoricalReplayManager:
         self._pause_event.set()  # Release wait if paused
         if self._task and not self._task.done():
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
         self._task = None
         if self.status in ("running", "paused"):
             self.status = "stopped"
@@ -423,8 +428,12 @@ class HistoricalReplayManager:
                     # High-Performance Replay Optimization:
                     # If we are continuing through an existing anomaly event, pass the cached explanation
                     # to prevent slow 2-second LLM network calls on every single consecutive window.
-                    cached_expl = self._active_anomaly_explanation if self._currently_in_anomaly else None
-                    cached_meta = self._active_anomaly_metadata if self._currently_in_anomaly else None
+                    cached_expl = (
+                        self._active_anomaly_explanation if self._currently_in_anomaly else None
+                    )
+                    cached_meta = (
+                        self._active_anomaly_metadata if self._currently_in_anomaly else None
+                    )
 
                     # Run the pipeline without blocking the asyncio event loop
                     outcome = await asyncio.to_thread(
@@ -445,7 +454,9 @@ class HistoricalReplayManager:
                     self.current_window_index = idx + 1
                     self.processed_windows += 1
                     self.is_anomalous = is_anom
-                    self.progress_percent = min(100.0, (self.current_window_index / total_expected) * 100.0)
+                    self.progress_percent = min(
+                        100.0, (self.current_window_index / total_expected) * 100.0
+                    )
 
                     # Update snapshot of current window
                     self.latest_window = {
@@ -472,7 +483,9 @@ class HistoricalReplayManager:
                         "fusion_rule": decision.get("fusion_rule_applied"),
                         "audit_entry_id": audit_entry.get("entry_id"),
                         "is_ground_truth_anomalous": is_anom,
-                        "explanation_snippet": explanation.get("text", "")[:120] if explanation else "",
+                        "explanation_snippet": explanation.get("text", "")[:120]
+                        if explanation
+                        else "",
                     }
                     self.recent_history.append(history_entry)
 

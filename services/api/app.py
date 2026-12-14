@@ -210,10 +210,16 @@ class ReplayStartPayload(BaseModel):
     channel: str = Field(default="P-1", description="Canonical channel ID, e.g. P-1")
     window_size: int = Field(default=100, ge=10, description="Window size in time steps")
     stride: int = Field(default=10, ge=1, description="Stride size in time steps")
-    speed_delay_ms: int = Field(default=500, ge=0, description="Interval in ms between windows (0 = full speed)")
-    max_windows: int | None = Field(default=None, description="Optional upper bound on windows for testing")
+    speed_delay_ms: int = Field(
+        default=500, ge=0, description="Interval in ms between windows (0 = full speed)"
+    )
+    max_windows: int | None = Field(
+        default=None, description="Optional upper bound on windows for testing"
+    )
     start_window: int = Field(default=0, ge=0, description="Optional starting window index")
-    pause_on_anomaly: bool = Field(default=False, description="Pause playback upon detecting an anomalous window")
+    pause_on_anomaly: bool = Field(
+        default=False, description="Pause playback upon detecting an anomalous window"
+    )
 
 
 @app.get("/replay/channels", tags=["Historical Replay"])
@@ -316,8 +322,12 @@ async def stop_replay() -> dict[str, Any]:
 
 
 class ReplayConfigPayload(BaseModel):
-    pause_on_anomaly: bool | None = Field(default=None, description="Pause playback upon entering an anomalous region")
-    speed_delay_ms: int | None = Field(default=None, ge=0, description="Interval in ms between windows")
+    pause_on_anomaly: bool | None = Field(
+        default=None, description="Pause playback upon entering an anomalous region"
+    )
+    speed_delay_ms: int | None = Field(
+        default=None, ge=0, description="Interval in ms between windows"
+    )
 
 
 @app.post("/replay/config", tags=["Historical Replay"])
@@ -335,4 +345,3 @@ async def update_replay_config(payload: ReplayConfigPayload) -> dict[str, Any]:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to update replay configuration: {e}",
         ) from e
-

@@ -25,9 +25,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
 from jsonschema import validate
-from jsonschema.exceptions import ValidationError
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover - optional runtime convenience
+
+    def load_dotenv(*_args: Any, **_kwargs: Any) -> bool:
+        return False
+
 
 from libs.common.helpers import utc_now
 from libs.contracts import Explanation, FusionDecision, Severity
@@ -298,9 +304,13 @@ def openai_generate_explanation(
     # Format composite explanation text
     text_blocks = [parsed.summary]
     if parsed.supporting_evidence:
-        text_blocks.append("\nSupporting Evidence:\n" + "\n".join(f"• {e}" for e in parsed.supporting_evidence))
+        text_blocks.append(
+            "\nSupporting Evidence:\n" + "\n".join(f"• {e}" for e in parsed.supporting_evidence)
+        )
     if parsed.recommendations:
-        text_blocks.append("\nOperational Recommendations:\n" + "\n".join(f"→ {r}" for r in parsed.recommendations))
+        text_blocks.append(
+            "\nOperational Recommendations:\n" + "\n".join(f"→ {r}" for r in parsed.recommendations)
+        )
 
     composite_text = "\n".join(text_blocks)
 
@@ -347,7 +357,11 @@ def generate_explanation_with_metadata(
     model_name = llm_model or config["model"]
 
     # During pytest runs, prevent background test loops from exhausting external API quota unless explicitly provided
-    if os.environ.get("PYTEST_CURRENT_TEST") and api_key is None and not os.environ.get("RUN_LIVE_LLM_TESTS"):
+    if (
+        os.environ.get("PYTEST_CURRENT_TEST")
+        and api_key is None
+        and not os.environ.get("RUN_LIVE_LLM_TESTS")
+    ):
         active_key = None
 
     # Explicit offline mock requested
@@ -397,7 +411,9 @@ def generate_explanation_with_metadata(
 
     # If no API key configured, cleanly activate deterministic fallback
     if not active_key:
-        logger.info(f"{active_provider.upper()}_API_KEY not configured. Falling back to deterministic reasoner.")
+        logger.info(
+            f"{active_provider.upper()}_API_KEY not configured. Falling back to deterministic reasoner."
+        )
         start_time = time.perf_counter()
         expl = mock_generate_explanation(
             decision=decision,

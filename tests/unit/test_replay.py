@@ -8,19 +8,63 @@ and FastAPI replay endpoints (Task Phase 3).
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 import time
+from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from libs.contracts import Subsystem
 from services.api.app import app
+from services.data_plane import replay as replay_module
 from services.data_plane.replay import (
     HistoricalReplayManager,
     get_replay_catalog,
     get_subsystem_for_channel,
 )
+
+
+@pytest.fixture(autouse=True)
+def _ensure_replay_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Provide lightweight synthetic SMAP/MSL arrays when DVC data/raw is absent (e.g., CI)."""
+    smap_p1 = replay_module.DEFAULT_RAW_DIR / "SMAP" / "test" / "P-1.npy"
+    msl_m1 = replay_module.DEFAULT_RAW_DIR / "MSL" / "train" / "M-1.npy"
+    if smap_p1.is_file() and msl_m1.is_file():
+        return
+
+    raw_dir = tmp_path / "raw"
+    smap_train = raw_dir / "SMAP" / "train"
+    smap_test = raw_dir / "SMAP" / "test"
+    msl_train = raw_dir / "MSL" / "train"
+    msl_test = raw_dir / "MSL" / "test"
+    smap_train.mkdir(parents=True, exist_ok=True)
+    smap_test.mkdir(parents=True, exist_ok=True)
+    msl_train.mkdir(parents=True, exist_ok=True)
+    msl_test.mkdir(parents=True, exist_ok=True)
+
+    # Full P-1 arrays (2500 timesteps) for window_size=100, stride=10, start_window=204..220
+    np.save(smap_train / "P-1.npy", np.zeros((300, 25), dtype=np.float32))
+    np.save(smap_test / "P-1.npy", np.zeros((2500, 25), dtype=np.float32))
+    for i in range(2, 51):
+        np.save(smap_test / f"S-{i}.npy", np.zeros((20, 2), dtype=np.float32))
+
+    # Full M-1 array (300 timesteps) plus 24 companion MSL channel stubs
+    np.save(msl_train / "M-1.npy", np.zeros((300, 5), dtype=np.float32))
+    for i in range(2, 26):
+        np.save(msl_train / f"M-{i}.npy", np.zeros((20, 2), dtype=np.float32))
+
+    labels_csv = raw_dir / "labeled_anomalies.csv"
+    labels_csv.write_text(
+        "chan_id,spacecraft,anomaly_sequences,class,num_values\n"
+        'P-1,SMAP,"[[2145, 2350], [2380, 2400], [2420, 2440]]","[point, point, point]",2500\n'
+        'M-1,MSL,"[[50, 120]]","[point]",300\n',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(replay_module, "DEFAULT_RAW_DIR", raw_dir)
+    monkeypatch.setattr(replay_module, "LABELS_CSV_PATH", labels_csv)
+    monkeypatch.setattr(replay_module.replay_manager, "raw_dir", raw_dir)
 
 
 def test_get_subsystem_for_channel_mappings():
@@ -64,6 +108,7 @@ def test_get_replay_catalog_discovery():
 
 def test_replay_manager_sequential_execution():
     """Test sequential replay execution with actual SMAP P-1 telemetry."""
+
     async def _run():
         manager = HistoricalReplayManager()
         status = await manager.start(
@@ -96,6 +141,7 @@ def test_replay_manager_sequential_execution():
 
 def test_replay_manager_msl_execution():
     """Test sequential replay execution with actual MSL telemetry."""
+
     async def _run():
         manager = HistoricalReplayManager()
         status = await manager.start(
@@ -124,6 +170,7 @@ def test_replay_manager_msl_execution():
 
 def test_replay_manager_pause_resume_stop():
     """Test pause, resume, and stop controls."""
+
     async def _run():
         manager = HistoricalReplayManager()
         await manager.start(
@@ -206,6 +253,7 @@ def test_api_replay_endpoints():
 
 def test_replay_edge_triggered_anomaly_pause_and_resume():
     """Verify that auto-pause on anomaly pauses once on entry and resumes through remaining anomalous windows."""
+
     async def _run():
         manager = HistoricalReplayManager()
         # P-1 anomaly interval starts around window 205. Start replay right at window 204 with pause_on_anomaly=True
@@ -246,6 +294,7 @@ def test_replay_edge_triggered_anomaly_pause_and_resume():
 
 def test_replay_cached_reasoner_speed_through_continuous_anomaly():
     """Verify that continuous replay (Action C) through a sustained anomaly reuses the active explanation without slow repeated LLM calls."""
+
     async def _run():
         manager = HistoricalReplayManager()
         # Stream 15 consecutive windows through anomaly (205 to 220) with speed_delay_ms=0
